@@ -12,6 +12,7 @@ then open http://127.0.0.1:7860 in a browser.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -26,6 +27,11 @@ ROOT = Path(__file__).resolve().parents[2]
 METRICS = ROOT / "results" / "metrics" / "navigation_eval.json"
 
 _sessions: dict[str, SimSession] = {}
+
+# Limits for a shared public server (for example a Hugging Face Space).
+# Both are off by default; the Space sets them through the environment.
+MAX_RUN_S = float(os.environ.get("DEMO_MAX_RUN_SECONDS", "0") or 0)
+MAX_BENCH_EPISODES = int(os.environ.get("DEMO_MAX_BENCH_EPISODES", "100"))
 
 
 def get_sim(request: gr.Request) -> SimSession:
@@ -84,8 +90,17 @@ def run(speed, auto_restart, request: gr.Request):
         sim.reset()
     fps = 12.0
     steps_per_frame = max(1, int(speed))
+    started = time.time()
     while sim.running:
         t0 = time.time()
+        if MAX_RUN_S and t0 - started > MAX_RUN_S:
+            sim.running = False
+            frame, status, rows = _outputs(sim)
+            yield (frame, status + "\n\n⏸️ Paused after "
+                   f"{MAX_RUN_S / 60:.0f} minutes so that other visitors get "
+                   "a share of the server. Press **▶ Run** to continue.",
+                   rows)
+            break
         for _ in range(steps_per_frame):
             sim.step()
             if sim.done:
@@ -248,6 +263,12 @@ photos of the detector's training datasets (real racks, floor, workers,
 forklifts, parcels). Our fine-tuned **YOLO11n runs on every frame**; its
 boxes, the depth image and a tracker produce the obstacle map the robot
 drives on. The objects shown are ones the detector never saw in training.
+
+**🎮 Try it:** press **▶ Run**, then click the map to drop a fallen box, a
+worker or a shiny pallet right in front of the robot and watch the policy and
+the safety shield react. **🎲 New warehouse** builds a new layout. Switch
+the *Controller* to *Rule-based baseline* or *PPO only* to see what goes
+wrong without learning or without the shield.
 """
 
 HOW = """
@@ -389,7 +410,8 @@ def build_ui():
             gr.Markdown("Run fresh evaluation episodes on unseen random "
                         "layouts and compare controllers.")
             with gr.Row():
-                n_ep = gr.Slider(5, 100, value=20, step=5,
+                n_ep = gr.Slider(5, max(5, MAX_BENCH_EPISODES), value=20,
+                                 step=5,
                                  label="Episodes per controller")
                 b_perc = gr.Dropdown(PERCEPTION_CHOICES, value="full",
                                      label="Perception stack")

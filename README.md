@@ -16,6 +16,38 @@ YOLO11n runs on every frame while the robot drives
 
 ![real-image camera demo](results/demo/demo_real_camera.gif)
 
+## 🌐 Play with it online (nothing to install)
+
+[![Open in Hugging Face Spaces](https://huggingface.co/datasets/huggingface/badges/resolve/main/open-in-hf-spaces-md.svg)](https://huggingface.co/spaces/Kstevo34/warehouse-robot-demo)
+
+**<https://huggingface.co/spaces/Kstevo34/warehouse-robot-demo>**. Send this
+link to anyone. Press **▶ Run**, click the map to drop boxes, workers or
+shiny pallets in the robot's way, and try to make it crash.
+
+The page runs this repository's own Python code (simulator, PPO policy,
+safety shield, real-image camera) inside the visitor's browser with
+[Pyodide](https://pyodide.org), and the YOLO11n detector with
+[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) (WebGPU when
+the browser has it, otherwise WebAssembly). No server does any work, so it
+costs nothing to host and any number of people can play at once. The first
+visit downloads about 60 MB; later visits load from the browser cache.
+Desktop Chrome or Edge gives the smoothest real-image camera; browsers
+without [JSPI](https://v8.dev/blog/jspi) (for example Safari) start on the
+fast schematic camera.
+
+| Way to share | What the other person needs | How |
+|---|---|---|
+| Hugging Face Space (above) | a browser | the link above |
+| Temporary public link from your own computer, full app with the Benchmark tab | a browser; your computer stays on | `python run_demo.py --share` prints a `https://….gradio.live` link (valid for 1 week) |
+| Full app on their own computer | Python 3.10–3.13 | [run the demo](#-run-the-interactive-demo-windows-macos-linux) |
+
+The page is [`web/index.html`](web/index.html); it downloads the files listed in
+[`web/manifest.json`](web/manifest.json) (rebuild with
+`python scripts/make_web_manifest.py`). To try it locally, run
+`python -m http.server` in the repository root and open
+<http://localhost:8000/web/>. To update the Space, upload `web/index.html` as
+the Space's `index.html` with `DEFAULT_REF` set to the new commit.
+
 ---
 
 ## 🚀 Run the interactive demo (Windows, macOS, Linux)
