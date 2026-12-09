@@ -1,0 +1,5 @@
+numpy>=1.23
+gymnasium>=0.29
+opencv-python-headless>=4.7
+Pillow>=9.0
+onnxruntime>=1.17

@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warehouse Robot Playground</title>
+<meta name="description" content="Drive a camera-guided warehouse robot in your browser: YOLO11n detection, a PPO policy and a safety shield, running entirely client-side.">
+<style>
+:root{--navy:#1b2631;--ink:#22303c;--muted:#5d6d7a;--line:#dfe5ea;--bg:#f4f6f8;--card:#fff;
+--teal:#138d83;--teal-d:#0e6f67;--red:#d0414e;--amber:#e0a100;--blue:#2e6fae}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--navy);color:#fff;padding:18px 24px}
+header h1{margin:0;font-size:22px;letter-spacing:.2px}
+header p{margin:4px 0 0;color:#c7d1da;font-size:14px}
+header a{color:#8fe3da}
+.wrap{max-width:1500px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
+@media (max-width:980px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+#stage{position:relative}
+canvas{width:100%;height:auto;display:block;border-radius:8px;background:#e9edf0;cursor:crosshair;aspect-ratio:1528/646}
+#loader{position:absolute;inset:14px 14px auto 14px;aspect-ratio:1528/646;display:flex;flex-direction:column;align-items:center;justify-content:center;
+background:linear-gradient(135deg,#1b2631,#24404d);color:#fff;border-radius:8px;text-align:center;padding:20px}
+#loader h2{margin:0 0 6px;font-size:20px}
+#loader p{margin:4px 0;color:#c7d1da;font-size:14px;max-width:560px}
+.bar{width:min(420px,80%);height:8px;background:#ffffff26;border-radius:6px;overflow:hidden;margin:14px 0 8px}
+.bar i{display:block;height:100%;width:2%;background:#3ccfc0;transition:width .3s}
+#loader.err{background:#5a1f25}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+button{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--teal);color:var(--teal-d)}
+button.primary{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600;min-width:110px}
+button.primary:hover:not(:disabled){background:var(--teal-d);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+#status{margin-top:8px}
+#status h3{margin:4px 0;font-size:17px}
+#status p{margin:4px 0;color:var(--ink)}
+.hint{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+aside label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:12px 0 4px}
+aside label:first-child{margin-top:0}
+select,input[type=range]{width:100%}
+select{font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.modes button{padding:6px 8px;font-size:13px}
+.modes button.on{background:#e3f4f2;border-color:var(--teal);color:var(--teal-d);font-weight:600}
+.row{display:flex;justify-content:space-between;font-size:13px}
+details{margin-top:12px}
+summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--muted)}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:10px;font-weight:400;color:var(--ink)}
+.about{max-width:1500px;margin:0 auto;padding:0 16px 24px}
+.about .card{font-size:14px}
+.about h2{font-size:17px;margin:0 0 6px}
+.about ul{margin:6px 0;padding-left:20px}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:0 16px 24px}
+footer a,.about a{color:var(--teal-d)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 Warehouse Robot Playground</h1>
+  <p>A robot finds its way through a warehouse with a camera, a YOLO11n detector, a reinforcement-learning (PPO) policy and a safety shield. Try to make it crash.
+  · <a href="https://github.com/stevenkayitaresteven/warehouse-obstacle-detection" target="_blank" rel="noopener">Code &amp; report</a></p>
+</header>
+
+<div class="wrap">
+  <section class="card" id="stage">
+    <canvas id="view" width="1528" height="646" aria-label="Warehouse map and robot camera"></canvas>
+    <div id="loader">
+      <h2>Loading the robot…</h2>
+      <p id="ltext">Starting Python in your browser…</p>
+      <div class="bar"><i id="lbar"></i></div>
+      <p class="small">Everything runs on your own device; nothing is uploaded. The first visit downloads about 45&nbsp;MB, later visits come from the cache.</p>
+    </div>
+    <div class="buttons">
+      <button id="run" class="primary" disabled>▶ Run</button>
+      <button id="step" disabled>⏭ Step</button>
+      <button id="restart" disabled>↺ Restart</button>
+      <button id="layout" disabled>🎲 New warehouse</button>
+    </div>
+    <div class="hint">Click the map (left) to drop an obstacle in the robot's way. The right side is the robot's camera.</div>
+    <div id="status"></div>
+    <table id="log"><thead><tr><th>t (s)</th><th>Policy wanted</th><th>Robot did</th><th>Safety-shield reason</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <aside class="card" id="panel">
+    <label>A click on the map places…</label>
+    <div class="modes" id="modes">
+      <button data-mode="Unknown box (fallen carton)" class="on">📦 Fallen box</button>
+      <button data-mode="Worker (standing)">🦺 Worker</button>
+      <button data-mode="Shiny pallet (reflective)">✨ Shiny pallet</button>
+      <button data-mode="Remove obstacle">🧹 Remove</button>
+    </div>
+    <label for="camera">Robot camera</label><select id="camera"></select>
+    <label for="controller">Controller</label><select id="controller"></select>
+    <label for="perception">Perception stack</label><select id="perception"></select>
+    <label for="scenario">Scenario</label><select id="scenario"></select>
+    <label for="speed">Simulation speed <span id="speedv">1×</span></label>
+    <input type="range" id="speed" min="1" max="4" step="1" value="1">
+    <label class="check"><input type="checkbox" id="auto"> New warehouse after every episode</label>
+    <details>
+      <summary>Obstacle counts</summary>
+      <label for="workers">Workers <span id="workersv"></span></label><input type="range" id="workers" min="0" max="8" value="3">
+      <label for="forklifts">Forklifts <span id="forkliftsv"></span></label><input type="range" id="forklifts" min="0" max="3" value="1">
+      <label for="pallets">Pallets <span id="palletsv"></span></label><input type="range" id="pallets" min="0" max="8" value="3">
+      <label for="boxes">Fallen boxes <span id="boxesv"></span></label><input type="range" id="boxes" min="0" max="8" value="3">
+      <label for="reflective">Shiny pallets <span id="reflectivev"></span></label><input type="range" id="reflective" min="0" max="100" step="10" value="40">
+      <button id="apply" style="margin-top:12px;width:100%" disabled>Apply &amp; restart</button>
+    </details>
+    <p class="hint" id="perf"></p>
+  </aside>
+</div>
+
+<div class="about"><div class="card">
+  <h2>What you are looking at</h2>
+  <ul>
+    <li><b>Left, the warehouse from above.</b> Brown racks are on the robot's map; workers (orange), forklifts (yellow), pallets and boxes are not. The dashed blue line is the planned route, the coloured rays are what the robot's perception measured.</li>
+    <li><b>Right, the robot's camera.</b> With the real-image camera it is built from real warehouse photographs, and our fine-tuned YOLO11n detector runs on every frame. Magenta boxes are obstacles the detector has no class for, found by the depth branch.</li>
+    <li><b>The decision.</b> A PPO policy trained with reinforcement learning picks GO, SLOW, STOP or TURN. A rule-based safety shield can overrule it; every override appears in the table.</li>
+  </ul>
+  <p class="hint">Simulation only, no physical robot. This page runs the project's own Python code with <a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a> (Python compiled to WebAssembly). Group 3 · Image and Scene Recognition.</p>
+</div></div>
+<footer>Want the full version (benchmarks, real-photo detection)? <a href="https://github.com/stevenkayitaresteven/warehouse-obstacle-detection#-run-the-interactive-demo-windows-macos-linux" target="_blank" rel="noopener">Run it on your computer</a>.</footer>
+
+<script id="worker-src" type="text/plain">
+let py = null, BASES = [], session = null, ep = "none";
+const say = (text, frac) => postMessage({type: "progress", text, frac});
+
+async function get(path) {
+  let err;
+  for (const b of BASES.slice()) {
+    try {
+      const r = await fetch(b + path);
+      if (r.ok) return new Uint8Array(await r.arrayBuffer());
+      err = new Error(`HTTP ${r.status} for ${path}`);
+    } catch (e) { err = e; }
+    // this mirror failed: try the next one first from now on
+    if (BASES.length > 1 && BASES[0] === b) BASES.push(BASES.shift());
+  }
+  throw err;
+}
+
+const BRIDGE = `
+import sys, os, json
+sys.path.insert(0, "/home/pyodide/project")
+os.chdir("/home/pyodide/project")
+import numpy as np
+from src.app.sim_session import (SimSession, real_camera_status, CAMERA_CHOICES,
+    CONTROLLER_CHOICES, PERCEPTION_CHOICES, SCENARIOS)
+from src.perception.onnx_detector import OnnxDetector, letterbox
+import browser_ort
+FAST = bool(browser_ort.fast)
+if FAST:
+    from pyodide.ffi import run_sync
+
+    def _infer_browser(self, rgb):
+        # the same pre-processing as OnnxDetector.infer, the network itself
+        # runs in ONNX Runtime Web (WebGPU or WebAssembly SIMD)
+        img, r, left, top = letterbox(rgb, self.size)
+        x = np.ascontiguousarray(img.transpose(2, 0, 1)[None],
+                                 dtype=np.float32) / 255.0
+        res = run_sync(browser_ort.infer(x.tobytes(), list(x.shape)))
+        out = np.frombuffer(res.bytes.to_bytes(), np.float32)
+        return out.reshape(res.dims.to_py())[0].T, r, left, top
+
+    OnnxDetector.infer = _infer_browser
+sim = None
+
+def boot():
+    global sim
+    sim = SimSession()
+    if not FAST and sim.camera_mode == "real":
+        sim.set_camera("schematic")     # OpenCV in WebAssembly: ~1 s per frame
+        sim.reset()
+    return info()
+
+def info():
+    ok, msg = real_camera_status()
+    return json.dumps({"camera_ok": ok, "camera_msg": msg, "camera": sim.camera_mode,
+        "fast": FAST, "ep": browser_ort.ep,
+        "cameras": CAMERA_CHOICES, "controllers": CONTROLLER_CHOICES,
+        "perceptions": PERCEPTION_CHOICES, "scenarios": SCENARIOS})
+
+def pack(note=""):
+    f = sim.frame()
+    st = sim.status_md() + (("\\n\\n" + note) if note else "")
+    return f.shape[1], f.shape[0], f.tobytes(), st, json.dumps(sim.log_rows()), sim.done
+
+def step(n, running):
+    sim.running = bool(running)
+    if sim.done:
+        sim.reset()
+    for _ in range(int(n)):
+        sim.step()
+        if sim.done:
+            break
+    if sim.done:
+        sim.running = False
+    return pack()
+
+def apply(s, new_layout):
+    s = json.loads(s)
+    sim.running = False
+    sim.set_camera(s["camera"])
+    sim.controller, sim.perception, sim.scenario = s["controller"], s["perception"], s["scenario"]
+    sim.counts = {k: int(s[k]) for k in ("workers", "forklifts", "pallets", "boxes")}
+    sim.reflective = float(s["reflective"]) / 100.0
+    sim.reset(new_layout=bool(new_layout))
+    return pack()
+
+def restart():
+    sim.running = False
+    sim.reset()
+    return pack()
+
+def click(x, y, mode):
+    return pack("🖱️ " + sim.click(x, y, mode))
+
+def set_running(r):
+    sim.running = bool(r)
+    return pack()
+`;
+
+async function init(cfg) {
+  BASES = cfg.bases;
+  say("Starting Python in your browser…", 0.03);
+  const jspi = typeof WebAssembly.Suspending === "function" && !cfg.opencv;
+  const gpu = jspi && !!(self.navigator && navigator.gpu);
+  if (jspi) {
+    try { importScripts(cfg.ort + (gpu ? "ort.webgpu.min.js" : "ort.wasm.min.js")); }
+    catch (e) { console.warn("onnxruntime-web unavailable", e); }
+  }
+  importScripts(cfg.pyodide + "pyodide.js");
+  py = await loadPyodide({indexURL: cfg.pyodide});
+  say("Loading NumPy and OpenCV…", 0.1);
+  await py.loadPackage(["numpy", "opencv-python", "pillow", "micropip"]);
+  say("Installing Gymnasium…", 0.35);
+  await py.pyimport("micropip").install(cfg.wheels || ["gymnasium"]);
+  const man = JSON.parse(new TextDecoder().decode(await get("web/manifest.json")));
+  const todo = man.files.slice(), n = todo.length, root = "/home/pyodide/project/";
+  let done = 0, onnx = null;
+  const lane = async () => {
+    while (todo.length) {
+      const f = todo.shift(), data = await get(f);
+      if (f.endsWith(".onnx")) onnx = data;
+      py.FS.mkdirTree(root + f.split("/").slice(0, -1).join("/"));
+      py.FS.writeFile(root + f, data);
+      if (++done % 6 === 0 || done === n)
+        say(`Downloading the policy, the detector and the warehouse photos (${done}/${n})…`, 0.4 + 0.5 * done / n);
+    }
+  };
+  await Promise.all(Array.from({length: 12}, lane));
+  if (self.ort && onnx) {
+    say("Starting the YOLO11n detector…", 0.91);
+    ort.env.wasm.wasmPaths = cfg.ort;
+    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+    for (const p of (gpu ? ["webgpu", "wasm"] : ["wasm"])) {
+      try { session = await ort.InferenceSession.create(onnx.slice(), {executionProviders: [p]}); ep = p; break; }
+      catch (e) { console.warn(`onnxruntime-web ${p} failed`, e); }
+    }
+  }
+  py.registerJsModule("browser_ort", {fast: !!session, ep, infer: async (buf, shape) => {
+    const u8 = buf.toJs(), dims = shape.toJs();   // Pyodide frees the argument proxies
+    const x = new ort.Tensor("float32", new Float32Array(u8.buffer, u8.byteOffset, u8.byteLength / 4), dims);
+    const res = await session.run({[session.inputNames[0]]: x});
+    const y = res[session.outputNames[0]];
+    const data = y.location === "cpu" ? y.data : await y.getData();
+    return {bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), dims: y.dims};
+  }});
+  say("Building the warehouse…", 0.95);
+  py.runPython(BRIDGE);
+  const boot = py.globals.get("boot");
+  const info = JSON.parse(await boot.callPromising());
+  boot.destroy();
+  return {info};
+}
+
+async function call(name, ...args) {
+  const t0 = performance.now();
+  const fn = py.globals.get(name);
+  const res = await fn.callPromising(...args);
+  fn.destroy();
+  const [w, h, rgb, status, log, done] = res.toJs();
+  res.destroy();
+  return {w, h, rgb, status, log: JSON.parse(log), done, ms: performance.now() - t0};
+}
+
+onmessage = async (e) => {
+  const {id, cmd, args} = e.data;
+  try {
+    if (cmd === "py") { postMessage({id, ok: true, out: String(py.runPython(args[0]))}); return; }
+    if (cmd === "init") { postMessage({id, ok: true, ...(await init(args[0]))}); return; }
+    const r = await call(cmd, ...args);
+    postMessage({id, ok: true, ...r}, [r.rgb.buffer]);
+  } catch (err) {
+    postMessage({id, ok: false, error: String(err && err.message || err)});
+  }
+};
+</script>
+
+<script>
+const REPO = "stevenkayitaresteven/warehouse-obstacle-detection";
+const DEFAULT_REF = "main";  // the published copy pins a commit SHA here
+const P = new URLSearchParams(location.search);
+const REF = P.get("ref") || DEFAULT_REF;
+const abs = (u) => new URL(u, location.href).href;
+const CFG = {
+  pyodide: abs(P.get("pyodide") || "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/"),
+  bases: P.get("assets") ? [abs(P.get("assets"))] : [
+    ...(location.pathname.includes("/web/") ? [abs("../")] : []),   // served from the repository itself
+    `https://cdn.jsdelivr.net/gh/${REPO}@${REF}/`, `https://raw.githubusercontent.com/${REPO}/${REF}/`],
+  opencv: P.get("detector") === "opencv",   // force the slow fallback (for testing)
+  ort: abs(P.get("ort") || "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/"),
+  wheels: P.get("wheels") ? P.get("wheels").split(",").map(abs) : null,
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("view"), ctx = canvas.getContext("2d");
+const worker = new Worker(URL.createObjectURL(new Blob([$("worker-src").textContent], {type: "text/javascript"})));
+let detector = "", seq = 0, running = false, lastDone = false, mode = "Unknown box (fallen carton)", info = null, scenarios = {};
+const pending = new Map();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+worker.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === "progress") { $("ltext").textContent = m.text; $("lbar").style.width = (100 * m.frac).toFixed(0) + "%"; return; }
+  const p = pending.get(m.id); pending.delete(m.id);
+  m.ok ? p.resolve(m) : p.reject(new Error(m.error));
+};
+const rpc = (cmd, ...args) => new Promise((resolve, reject) => {
+  const id = ++seq; pending.set(id, {resolve, reject}); worker.postMessage({id, cmd, args});
+});
+
+function esc(s) { return s.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+function md(s) {
+  return s.split(/\n\n+/).map((b) => {
+    let h = esc(b).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/`(.+?)`/g, "<code>$1</code>");
+    return b.startsWith("### ") ? `<h3>${h.slice(4)}</h3>` : `<p>${h}</p>`;
+  }).join("");
+}
+
+let img = null;
+function show(r) {
+  if (!img || img.width !== r.w || img.height !== r.h) {
+    canvas.width = r.w; canvas.height = r.h; img = ctx.createImageData(r.w, r.h);
+  }
+  const src = r.rgb, dst = img.data;
+  for (let i = 0, j = 0; i < src.length; i += 3, j += 4) {
+    dst[j] = src[i]; dst[j + 1] = src[i + 1]; dst[j + 2] = src[i + 2]; dst[j + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  $("status").innerHTML = md(r.status);
+  $("log").tBodies[0].innerHTML = r.log.map((row) => "<tr>" + row.map((c) => `<td>${esc(String(c))}</td>`).join("") + "</tr>").join("");
+  lastDone = r.done;
+  $("perf").textContent = `Last update took ${r.ms.toFixed(0)} ms on this device · ${detector}.` +
+    (r.ms > 350 && $("camera").value === "real" ? " For smoother motion, switch to the schematic camera." : "");
+}
+
+function settings() {
+  const v = (id) => $(id).value;
+  return JSON.stringify({camera: v("camera"), controller: v("controller"), perception: v("perception"), scenario: v("scenario"),
+    workers: v("workers"), forklifts: v("forklifts"), pallets: v("pallets"), boxes: v("boxes"), reflective: v("reflective")});
+}
+function fill(sel, choices, value) {
+  $(sel).innerHTML = choices.map(([label, val]) => `<option value="${esc(val)}">${esc(label)}</option>`).join("");
+  if (value) $(sel).value = value;
+}
+function setRunning(on) {
+  running = on;
+  $("run").textContent = on ? "⏸ Pause" : "▶ Run";
+}
+async function stopThen(fn) {
+  if (running) { setRunning(false); await sleep(0); }
+  show(await fn());
+}
+
+async function runLoop() {
+  setRunning(true);
+  let speed = +$("speed").value;
+  while (running) {
+    const t0 = performance.now();
+    speed = +$("speed").value;
+    const r = await rpc("step", speed, true);
+    if (!running) break;
+    show(r);
+    if (r.done) {
+      if ($("auto").checked) { await sleep(1500); if (!running) break; show(await rpc("apply", settings(), true)); continue; }
+      setRunning(false);
+      break;
+    }
+    await sleep(Math.max(0, 1000 / 12 - (performance.now() - t0)));
+  }
+  if (!running) show(await rpc("set_running", false));
+}
+
+$("run").onclick = () => { running ? setRunning(false) : runLoop(); };
+$("step").onclick = () => stopThen(() => rpc("step", 1, false));
+$("restart").onclick = () => stopThen(() => rpc("restart"));
+$("layout").onclick = () => stopThen(() => rpc("apply", settings(), true));
+$("apply").onclick = () => stopThen(() => rpc("apply", settings(), false));
+for (const id of ["camera", "controller", "perception"]) $(id).onchange = () => stopThen(() => rpc("apply", settings(), false));
+$("scenario").onchange = () => {
+  const sc = scenarios[$("scenario").value];
+  if (sc) for (const k of ["workers", "forklifts", "pallets", "boxes"]) $(k).value = sc[k];
+  if (sc) $("reflective").value = Math.round(100 * (sc.reflective ?? 0.4));
+  labels();
+  stopThen(() => rpc("apply", settings(), false));
+};
+function labels() {
+  $("speedv").textContent = $("speed").value + "×";
+  for (const k of ["workers", "forklifts", "pallets", "boxes"]) $(k + "v").textContent = $(k).value;
+  $("reflectivev").textContent = $("reflective").value + "%";
+}
+for (const id of ["speed", "workers", "forklifts", "pallets", "boxes", "reflective"]) $(id).oninput = labels;
+$("modes").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  for (const x of $("modes").children) x.classList.toggle("on", x === b);
+  mode = b.dataset.mode;
+};
+canvas.onclick = async (e) => {
+  if (!info) return;
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * canvas.width / r.width, y = (e.clientY - r.top) * canvas.height / r.height;
+  show(await rpc("click", x, y, mode));
+};
+
+(async () => {
+  labels();
+  try {
+    const res = await rpc("init", CFG);
+    info = res.info; scenarios = info.scenarios;
+    const cams = info.camera_ok ? info.cameras.map(([l, v]) => [v === "real" && !info.fast ? l + " (slow in this browser)" : l, v]) : info.cameras.slice(1);
+    fill("camera", cams, info.camera);
+    detector = info.fast ? `YOLO11n on ${info.ep === "webgpu" ? "WebGPU" : "WebAssembly"}` : "YOLO11n on OpenCV (slow)";
+    fill("controller", info.controllers, "ppo_shield");
+    fill("perception", info.perceptions, "full");
+    fill("scenario", Object.keys(scenarios).map((k) => [k, k]), "Random warehouse");
+    show(await rpc("restart"));
+    $("loader").remove();
+    for (const b of document.querySelectorAll("button")) b.disabled = false;
+  } catch (err) {
+    $("loader").classList.add("err");
+    $("loader").querySelector("h2").textContent = "The robot could not start";
+    $("ltext").textContent = String(err.message || err) + " — please reload the page. A recent desktop Chrome, Edge, Firefox or Safari works best.";
+  }
+})();
+</script>
+</body>
+</html>
